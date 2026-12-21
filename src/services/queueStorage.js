@@ -1,57 +1,82 @@
-import { sampleQueue } from '../data/sampleQueue';
+
+import { sampleQueue, QUEUE_STATUSES } from '../data/sampleQueue';
 
 export const QUEUE_STORAGE_KEY = 'stationery_queue_items';
 export const ACTIVE_TOKEN_STORAGE_KEY = 'stationery_active_token_id';
 
-/**
- * Load queue items from LocalStorage.
- * TODO: Read persisted queue data from localStorage.getItem(QUEUE_STORAGE_KEY),
- * parse it safely with error handling, and fall back to sampleQueue on first load.
- */
+// Load queue from LocalStorage
 export function loadQueue() {
-  // Starter implementation: always returns static sample data without persistence.
-  return [...sampleQueue];
+  try {
+    const savedQueue = localStorage.getItem(QUEUE_STORAGE_KEY);
+
+    if (savedQueue) {
+      return JSON.parse(savedQueue);
+    }
+
+    const initialQueue = sampleQueue.map((item) => ({
+      ...item,
+      status: item.status || QUEUE_STATUSES.WAITING,
+    }));
+
+    saveQueue(initialQueue);
+    return initialQueue;
+  } catch (error) {
+    console.error('Error loading queue:', error);
+    return [...sampleQueue];
+  }
 }
 
-/**
- * Save the queue array to LocalStorage.
- * TODO: Implement localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue)).
- */
+// Save queue to LocalStorage
 export function saveQueue(queue) {
-  console.log('TODO: Persist queue to LocalStorage:', queue);
+  localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue));
 }
 
-/**
- * Retrieve the currently active student's token.
- * TODO: Read ACTIVE_TOKEN_STORAGE_KEY from LocalStorage and match it against the saved queue.
- */
+// Load the current student's token
 export function loadActiveToken() {
-  // Starter implementation: returns a hardcoded sample waiting token for display purposes.
-  return sampleQueue.find((item) => item.tokenNumber === 'ST-004') || null;
+  const tokenId = localStorage.getItem(ACTIVE_TOKEN_STORAGE_KEY);
+
+  if (!tokenId) {
+    return null;
+  }
+
+  const queue = loadQueue();
+
+  return queue.find((item) => item.id === tokenId) || null;
 }
 
-/**
- * Save the newly generated token ID for the current student.
- * TODO: Store the generated token ID in LocalStorage so MyToken displays the student's real token.
- */
+// Save the current student's token ID
 export function saveActiveToken(tokenId) {
-  console.log('TODO: Save active token ID to LocalStorage:', tokenId);
+  if (tokenId) {
+    localStorage.setItem(ACTIVE_TOKEN_STORAGE_KEY, tokenId);
+  } else {
+    localStorage.removeItem(ACTIVE_TOKEN_STORAGE_KEY);
+  }
 }
 
-/**
- * Generate the next unique sequential token number (e.g., ST-010).
- * TODO: Inspect existing token numbers in the queue and increment cleanly without collisions.
- */
-export function generateNextTokenNumber(queue = []) {
-  console.log('TODO: Implement automatic token numbering for queue length:', queue.length);
-  return 'ST-000';
+// Generate the next unique token number
+export function generateNextTokenNumber(queue = loadQueue()) {
+  let highestNumber = 0;
+
+  queue.forEach((item) => {
+    const number = parseInt(item.tokenNumber.replace('ST-', ''), 10);
+
+    if (!isNaN(number) && number > highestNumber) {
+      highestNumber = number;
+    }
+  });
+
+  return `ST-${String(highestNumber + 1).padStart(3, '0')}`;
 }
 
-/**
- * Reset queue data back to initial sample entries.
- * TODO: Clear or reset LocalStorage keys and return fresh queue data.
- */
+// Reset queue to initial sample entries
 export function resetQueueStorage() {
-  console.log('TODO: Implement LocalStorage queue reset.');
-  return [...sampleQueue];
+  const freshQueue = sampleQueue.map((item) => ({
+    ...item,
+    status: item.status || QUEUE_STATUSES.WAITING,
+  }));
+
+  saveQueue(freshQueue);
+  saveActiveToken(null);
+
+  return freshQueue;
 }
