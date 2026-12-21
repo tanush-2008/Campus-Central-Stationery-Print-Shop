@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, TicketPlus } from 'lucide-react';
 import { SERVICE_CATEGORIES, YEAR_OPTIONS } from '../data/sampleQueue';
 
@@ -44,17 +44,47 @@ function validateTokenForm(values) {
   return errors;
 }
 
-export default function TokenForm({ onSubmitToken }) {
+export default function TokenForm({
+  onSubmitToken,
+  initialService = SERVICE_CATEGORIES[0],
+  savedProfile = null,
+  onClearSavedProfile = null,
+}) {
+  const validInitialService = SERVICE_CATEGORIES.includes(initialService)
+    ? initialService
+    : SERVICE_CATEGORIES[0];
+
   const [formData, setFormData] = useState({
-    studentName: '',
-    studentId: '',
-    department: '',
-    yearOfStudy: YEAR_OPTIONS[0],
-    serviceType: SERVICE_CATEGORIES[0],
+    studentName: savedProfile?.studentName || '',
+    studentId: savedProfile?.studentId || '',
+    department: savedProfile?.department || '',
+    yearOfStudy: savedProfile?.yearOfStudy || YEAR_OPTIONS[0],
+    serviceType: validInitialService,
     description: '',
   });
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
+
+  useEffect(() => {
+    if (SERVICE_CATEGORIES.includes(initialService)) {
+      setFormData((prev) => ({ ...prev, serviceType: initialService }));
+    }
+  }, [initialService]);
+
+  const handleClearSaved = () => {
+    if (onClearSavedProfile) {
+      onClearSavedProfile();
+    }
+    setFormData((prev) => ({
+      ...prev,
+      studentName: '',
+      studentId: '',
+      department: '',
+      yearOfStudy: YEAR_OPTIONS[0],
+    }));
+    setErrors({});
+    setTouched({});
+  };
 
   const updateFieldError = (fieldName, nextFormData) => {
     const nextErrors = validateTokenForm(nextFormData);
@@ -110,8 +140,26 @@ export default function TokenForm({ onSubmitToken }) {
     }
   };
 
+  const hasSavedPrefill = Boolean(
+    savedProfile &&
+      (savedProfile.studentName || savedProfile.studentId || savedProfile.department)
+  );
+
   return (
     <form className="token-form card" onSubmit={handleSubmit} noValidate>
+      {hasSavedPrefill && (
+        <div className="saved-profile-bar">
+          <span>Pre-filled from your last request.</span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={handleClearSaved}
+          >
+            Clear saved details
+          </button>
+        </div>
+      )}
+
       <div className="form-grid">
         <div className="form-group">
           <label htmlFor="studentName">

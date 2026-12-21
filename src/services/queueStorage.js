@@ -2,14 +2,19 @@ import {
   DEFAULT_AVG_SERVICE_MINUTES,
   QUEUE_STATUSES,
   SERVICE_CATEGORIES,
+  YEAR_OPTIONS,
   sampleQueue,
 } from '../data/sampleQueue';
 
 export const QUEUE_STORAGE_KEY = 'stationery_queue_items';
 export const ACTIVE_TOKEN_STORAGE_KEY = 'stationery_active_token_id';
 export const AVG_DURATION_STORAGE_KEY = 'stationery_avg_service_minutes';
+export const LAST_TOKEN_SEQ_KEY = 'stationery_last_token_seq';
+export const STUDENT_PROFILE_KEY = 'stationery_student_profile';
+export const ADMIN_SESSION_KEY = 'stationery_admin_unlocked';
 export const QUEUE_UPDATED_EVENT = 'stationery_queue_updated';
 
+export const DEMO_ADMIN_PIN = '1234';
 export const MIN_AVG_SERVICE_MINUTES = 1;
 export const MAX_AVG_SERVICE_MINUTES = 60;
 
@@ -21,6 +26,12 @@ function cloneSampleQueue() {
 
 function isBrowserStorageAvailable() {
   return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+}
+
+function isSessionStorageAvailable() {
+  return (
+    typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined'
+  );
 }
 
 function notifyQueueUpdated() {
@@ -51,6 +62,33 @@ function isValidQueueEntry(entry) {
 export function parseTokenSequence(tokenNumber = '') {
   const match = String(tokenNumber).match(/(\d+)$/);
   return match ? Number.parseInt(match[1], 10) : 0;
+}
+
+function getStoredLastSequence() {
+  if (!isBrowserStorageAvailable()) return 0;
+  try {
+    const raw = window.localStorage.getItem(LAST_TOKEN_SEQ_KEY);
+    const parsed = Number.parseInt(raw || '0', 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function recordMaxTokenSequence(queue = []) {
+  if (!isBrowserStorageAvailable()) return;
+  const maxInQueue = queue.reduce(
+    (max, item) => Math.max(max, parseTokenSequence(item?.tokenNumber)),
+    0
+  );
+  const nextHighWater = Math.max(getStoredLastSequence(), maxInQueue);
+  if (nextHighWater > 0) {
+    try {
+      window.localStorage.setItem(LAST_TOKEN_SEQ_KEY, String(nextHighWater));
+    } catch {
+      // Ignore quota/storage errors
+    }
+  }
 }
 
 /**
@@ -96,6 +134,7 @@ function seedSampleQueue() {
   if (isBrowserStorageAvailable()) {
     try {
       window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(seeded));
+      recordMaxTokenSequence(seeded);
     } catch {
       // Ignore storage quota or restricted-mode errors
     }
@@ -123,7 +162,9 @@ export function loadQueue() {
       return seedSampleQueue();
     }
 
-    return normalizeSingleServing(parsed);
+    const normalized = normalizeSingleServing(parsed);
+    recordMaxTokenSequence(normalized);
+    return normalized;
   } catch (error) {
     console.warn('Queue storage was unreadable; resetting to sample queue.', error);
     return seedSampleQueue();
@@ -135,6 +176,7 @@ export function loadQueue() {
  */
 export function saveQueue(queue) {
   const safeQueue = Array.isArray(queue) ? normalizeSingleServing(queue) : [];
+  recordMaxTokenSequence(safeQueue);
   if (isBrowserStorageAvailable()) {
     try {
       window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(safeQueue));
@@ -223,6 +265,102 @@ export function formatWaitTime(minutes) {
 }
 
 /**
+ * Determine whether the shop is open for a given Date (Mon - Sat, 8:30 AM - 6:00 PM).
+ */
+export function isShopOpenNow(date = new Date()) {
+  const day = date.getDay(); // 0 = Sun, 1..6 = Mon..Sat
+  if (day === 0) return false;
+  const minutesOfDay = date.getHours() * 60 + date.getMinutes();
+  return minutesOfDay >= 8 * 60 + 30 && minutesOfDay < 18 * 60;
+}
+
+/**
+ * Saved student profile helpers (remember details across token requests).
+ */
+export function loadSavedStudentProfile() {
+  if (!isBrowserStorageAvailable()) return null;
+  try {
+    const raw = window.localStorage.getItem(STUDENT_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      studentName: typeof parsed.studentName === 'string' ? parsed.studentName : '',
+      studentId: typeof parsed.studentId === 'string' ? parsed.studentId : '',
+      department: typeof parsed.department === 'string' ? parsed.department : '',
+      yearOfStudy: YEAR_OPTIONS.includes(parsed.yearOfStudy)
+        ? parsed.yearOfStudy
+        : YEAR_OPTIONS[0],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveStudentProfile(profile) {
+  if (!isBrowserStorageAvailable() || !profile) return;
+  try {
+    window.localStorage.setItem(
+      STUDENT_PROFILE_KEY,
+      JSON.stringify({
+        studentName: String(profile.studentName || '').trim(),
+        studentId: String(profile.studentId || '').trim().toUpperCase(),
+        department: String(profile.department || '').trim(),
+        yearOfStudy: YEAR_OPTIONS.includes(profile.yearOfStudy)
+          ? profile.yearOfStudy
+          : YEAR_OPTIONS[0],
+      })
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function clearSavedStudentProfile() {
+  if (!isBrowserStorageAvailable()) return;
+  try {
+    window.localStorage.removeItem(STUDENT_PROFILE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Lightweight session-based Admin PIN gate helpers (demo UI guard).
+ */
+export function isAdminUnlocked() {
+  if (!isSessionStorageAvailable()) return false;
+  try {
+    return window.sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function unlockAdminSession(pin) {
+  if (String(pin || '').trim() !== DEMO_ADMIN_PIN) {
+    return false;
+  }
+  if (isSessionStorageAvailable()) {
+    try {
+      window.sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }
+  return true;
+}
+
+export function lockAdminSession() {
+  if (!isSessionStorageAvailable()) return;
+  try {
+    window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
+
+/**
  * Read the persisted active token ID string (or null).
  */
 export function loadActiveTokenId() {
@@ -267,15 +405,43 @@ export function saveActiveToken(tokenId) {
 }
 
 /**
+ * Look up a token by token number (e.g. "ST-005" or "5") or student ID.
+ */
+export function findTokenInQueue(query, queueOverride) {
+  const normalized = String(query || '').trim().toUpperCase();
+  if (!normalized) return null;
+
+  const queue = Array.isArray(queueOverride) ? queueOverride : loadQueue();
+  const numericOnly = /^\d+$/.test(normalized)
+    ? `ST-${normalized.padStart(3, '0')}`
+    : null;
+
+  return (
+    queue.find((item) => {
+      const tokenUpper = item.tokenNumber.toUpperCase();
+      const idUpper = item.studentId.toUpperCase();
+      return (
+        tokenUpper === normalized ||
+        (numericOnly && tokenUpper === numericOnly) ||
+        idUpper === normalized
+      );
+    }) || null
+  );
+}
+
+/**
  * Generate the next unique sequential token number (e.g., ST-010).
+ * Uses both the current queue and high-water sequence so cancelled/cleared
+ * tokens never cause duplicate token numbers.
  */
 export function generateNextTokenNumber(queue = []) {
-  const maxNumber = queue.reduce((max, item) => {
-    const seq = parseTokenSequence(item?.tokenNumber);
-    return seq > max ? seq : max;
-  }, 0);
+  const maxInQueue = queue.reduce(
+    (max, item) => Math.max(max, parseTokenSequence(item?.tokenNumber)),
+    0
+  );
+  const highest = Math.max(maxInQueue, getStoredLastSequence());
 
-  return `ST-${String(maxNumber + 1).padStart(3, '0')}`;
+  return `ST-${String(highest + 1).padStart(3, '0')}`;
 }
 
 /**
@@ -300,7 +466,7 @@ export function generateNextTokenId(queue = []) {
 
 /**
  * Reset queue data back to the initial sample entries, clear active token,
- * and restore default average service duration.
+ * and restore default average service duration and token sequence.
  */
 export function resetQueueStorage() {
   const freshQueue = cloneSampleQueue();
@@ -309,6 +475,8 @@ export function resetQueueStorage() {
       window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(freshQueue));
       window.localStorage.removeItem(ACTIVE_TOKEN_STORAGE_KEY);
       window.localStorage.removeItem(AVG_DURATION_STORAGE_KEY);
+      window.localStorage.removeItem(LAST_TOKEN_SEQ_KEY);
+      recordMaxTokenSequence(freshQueue);
     } catch (error) {
       console.error('Failed to reset queue storage:', error);
     }
@@ -375,6 +543,14 @@ export function filterQueueByTab(queue = [], tabId = 'all') {
   if (tabId === 'waiting') return getWaitingQueue(queue);
   if (tabId === 'completed') return getCompletedQueue(queue);
   return [...getActiveQueue(queue), ...getCompletedQueue(queue)];
+}
+
+export function getServiceBreakdown(queue = []) {
+  const active = getActiveQueue(queue);
+  return SERVICE_CATEGORIES.map((category) => ({
+    category,
+    activeCount: active.filter((item) => item.serviceType === category).length,
+  }));
 }
 
 export function getQueueStats(
@@ -515,8 +691,64 @@ export function addTokenToQueue(formData) {
 
   const updatedQueue = saveQueue([...currentQueue, newToken]);
   saveActiveToken(newToken.id);
+  saveStudentProfile({ studentName, studentId, department, yearOfStudy });
 
   return { token: newToken, queue: updatedQueue };
+}
+
+/**
+ * Allow a student to cancel their own Waiting token.
+ */
+export function cancelWaitingToken(tokenId) {
+  const currentQueue = loadQueue();
+  const target = currentQueue.find((item) => item.id === tokenId);
+  if (!target || target.status !== QUEUE_STATUSES.WAITING) {
+    return { queue: currentQueue, cancelledToken: null, changed: false };
+  }
+
+  recordMaxTokenSequence(currentQueue);
+  const updatedQueue = saveQueue(
+    currentQueue.filter((item) => item.id !== tokenId)
+  );
+  if (loadActiveTokenId() === tokenId) {
+    saveActiveToken(null);
+  }
+
+  return {
+    queue: updatedQueue,
+    cancelledToken: target,
+    changed: true,
+  };
+}
+
+/**
+ * Remove completed tokens from the queue table while preserving token sequence.
+ */
+export function clearCompletedTokens() {
+  const currentQueue = loadQueue();
+  const completedCount = currentQueue.filter(
+    (item) => item.status === QUEUE_STATUSES.COMPLETED
+  ).length;
+
+  if (completedCount === 0) {
+    return { queue: currentQueue, removedCount: 0, changed: false };
+  }
+
+  recordMaxTokenSequence(currentQueue);
+  const activeOnly = currentQueue.filter(
+    (item) => item.status !== QUEUE_STATUSES.COMPLETED
+  );
+  const updatedQueue = saveQueue(activeOnly);
+
+  if (loadActiveTokenId() && !updatedQueue.some((i) => i.id === loadActiveTokenId())) {
+    saveActiveToken(null);
+  }
+
+  return {
+    queue: updatedQueue,
+    removedCount: completedCount,
+    changed: true,
+  };
 }
 
 /**
@@ -602,6 +834,29 @@ export function markTokenServing(tokenId) {
 }
 
 /**
+ * Return a Currently Serving (no-show) token back to the Waiting queue.
+ */
+export function requeueServingToken(tokenId) {
+  const currentQueue = loadQueue();
+  const target = currentQueue.find((item) => item.id === tokenId);
+  if (!target || target.status !== QUEUE_STATUSES.SERVING) {
+    return { queue: currentQueue, target: target || null, changed: false };
+  }
+
+  const updatedQueue = saveQueue(
+    currentQueue.map((item) =>
+      item.id === tokenId ? { ...item, status: QUEUE_STATUSES.WAITING } : item
+    )
+  );
+
+  return {
+    queue: updatedQueue,
+    target: { ...target, status: QUEUE_STATUSES.WAITING },
+    changed: true,
+  };
+}
+
+/**
  * Mark a specific token as Completed (removing it from the active waiting queue).
  */
 export function markTokenCompleted(tokenId) {
@@ -622,6 +877,49 @@ export function markTokenCompleted(tokenId) {
     target: { ...target, status: QUEUE_STATUSES.COMPLETED },
     changed: true,
   };
+}
+
+/**
+ * Build an RFC-4180 CSV export string for queue entries.
+ */
+function escapeCsvField(value) {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildQueueCsv(items = []) {
+  const headers = [
+    'Token Number',
+    'Student Name',
+    'Student ID',
+    'Department',
+    'Year of Study',
+    'Service Type',
+    'Notes',
+    'Status',
+    'Created At',
+  ];
+
+  const rows = items.map((item) =>
+    [
+      item.tokenNumber,
+      item.studentName,
+      item.studentId,
+      item.department,
+      item.yearOfStudy || '',
+      item.serviceType,
+      item.description || '',
+      item.status,
+      item.createdAt,
+    ]
+      .map(escapeCsvField)
+      .join(',')
+  );
+
+  return [headers.join(','), ...rows].join('\r\n');
 }
 
 /**

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   getQueueStats,
   getQueueTabCounts,
+  getServiceBreakdown,
   getWaitingQueue,
   loadActiveToken,
   loadAvgServiceDuration,
@@ -40,6 +41,7 @@ export function useQueue() {
     avgServiceMinutes,
     stats,
     tabCounts: getQueueTabCounts(stats),
+    serviceBreakdown: getServiceBreakdown(queue),
     currentlyServing,
     nextWaiting: waitingQueue[0] || null,
     waitingQueue,

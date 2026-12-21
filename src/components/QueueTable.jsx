@@ -1,4 +1,4 @@
-import { CheckCircle2, Inbox, Play } from 'lucide-react';
+import { CheckCircle2, Inbox, Play, RotateCcw } from 'lucide-react';
 import { QUEUE_STATUSES } from '../data/sampleQueue';
 import {
   formatTimeOnly,
@@ -15,12 +15,14 @@ function getStatusClass(status) {
 export default function QueueTable({
   items = [],
   showActions = false,
+  showNotes = false,
   maskStudentInfo = false,
   activeTokenId = null,
   emptyTitle = 'No queue entries found',
   emptyDescription = 'There are no tokens matching this view right now.',
   onServeToken,
   onCompleteToken,
+  onRequeueToken,
 }) {
   if (items.length === 0) {
     return (
@@ -68,18 +70,23 @@ export default function QueueTable({
                 className={`${isServing ? 'row-serving' : ''} ${isMine ? 'row-mine' : ''}`.trim()}
               >
                 <td className="cell-token">
-                  <span className="token-pill">{item.tokenNumber}</span>
+                  <span className="token-pill mono-text">{item.tokenNumber}</span>
                   {isMine && <span className="mine-badge">You</span>}
                 </td>
                 <td>
                   <div className="student-cell">
                     <strong>{nameDisplay}</strong>
-                    <span className="student-id">{idDisplay}</span>
+                    <span className="student-id mono-text">{idDisplay}</span>
                   </div>
                 </td>
                 <td>{item.department}</td>
                 <td>
-                  <span className="service-tag">{item.serviceType}</span>
+                  <div className="service-cell">
+                    <span className="service-tag">{item.serviceType}</span>
+                    {showNotes && item.description && (
+                      <span className="service-note">{item.description}</span>
+                    )}
+                  </div>
                 </td>
                 <td className="cell-time">{formatTimeOnly(item.createdAt)}</td>
                 <td>
@@ -90,22 +97,34 @@ export default function QueueTable({
                 {showActions && (
                   <td className="cell-actions">
                     <div className="table-actions">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-serve"
-                        disabled={isServing || isCompleted}
-                        onClick={() => onServeToken && onServeToken(item.id)}
-                        title={
-                          isServing
-                            ? 'Already being served'
-                            : isCompleted
-                              ? 'Completed token cannot be served'
-                              : `Mark ${item.tokenNumber} as Currently Serving`
-                        }
-                      >
-                        <Play size={13} aria-hidden="true" />
-                        Mark Serving
-                      </button>
+                      {isServing && onRequeueToken ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          onClick={() => onRequeueToken(item.id)}
+                          title={`Return ${item.tokenNumber} to Waiting queue (no-show)`}
+                        >
+                          <RotateCcw size={13} aria-hidden="true" />
+                          Return to Waiting
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-serve"
+                          disabled={isServing || isCompleted}
+                          onClick={() => onServeToken && onServeToken(item.id)}
+                          title={
+                            isServing
+                              ? 'Already being served'
+                              : isCompleted
+                                ? 'Completed token cannot be served'
+                                : `Mark ${item.tokenNumber} as Currently Serving`
+                          }
+                        >
+                          <Play size={13} aria-hidden="true" />
+                          Mark Serving
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-sm btn-complete"
