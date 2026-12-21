@@ -6,6 +6,8 @@ export const SHOP_INFO = {
   hours: 'Mon - Sat, 8:30 AM - 6:00 PM',
 };
 
+export const DEFAULT_AVG_SERVICE_MINUTES = 3;
+
 export const SERVICE_CATEGORIES = [
   'Photocopy',
   'Printing',

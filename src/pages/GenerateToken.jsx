@@ -1,39 +1,85 @@
-import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Clock, Ticket, Users } from 'lucide-react';
 import TokenForm from '../components/TokenForm';
+import { useQueue } from '../hooks/useQueue';
 import {
+  addTokenToQueue,
+  formatWaitTime,
   generateNextTokenNumber,
-  saveActiveToken,
-  saveQueue,
 } from '../services/queueStorage';
 
-// Generate Token Page
-// TODO: Implement full validation, unique token generation, LocalStorage persistence,
-// and feedback/navigation after a token is created.
 export default function GenerateToken() {
-  const [statusMessage, setStatusMessage] = useState('');
+  const navigate = useNavigate();
+  const { queue, avgServiceMinutes, stats, currentlyServing } = useQueue();
+  const nextTokenPreview = generateNextTokenNumber(queue);
 
   const handleTokenSubmit = (formData) => {
-    // Placeholder handler: does not validate or persist a real token yet.
-    const placeholderTokenNumber = generateNextTokenNumber([]);
-    saveQueue([]);
-    saveActiveToken(null);
-
-    console.log('TODO: Create and save token from form data:', formData);
-    setStatusMessage(
-      `Placeholder submit triggered (preview token: ${placeholderTokenNumber}). TODO: Implement token generation and LocalStorage persistence.`
-    );
+    const { token } = addTokenToQueue(formData);
+    navigate('/my-token', {
+      state: { createdTokenNumber: token.tokenNumber },
+    });
   };
 
   return (
-    <div>
-      <h1>Generate Token</h1>
-      <p>
-        Fill in your student details and select the stationery service you need.
-      </p>
+    <div className="page-stack">
+      <div className="page-header">
+        <div>
+          <h1>Generate Token</h1>
+          <p className="page-subtitle">
+            Enter your details and choose a stationery or print service to join
+            the queue.
+          </p>
+        </div>
+      </div>
 
-      {statusMessage && <div className="notice">{statusMessage}</div>}
+      <div className="generate-layout">
+        <TokenForm onSubmitToken={handleTokenSubmit} />
 
-      <TokenForm onSubmitToken={handleTokenSubmit} />
+        <aside className="card generate-summary">
+          <h2>Queue Snapshot</h2>
+          <p className="muted-text">
+            Estimated wait is based on {stats.peopleAhead} ahead at{' '}
+            {avgServiceMinutes} min/token.
+          </p>
+
+          <ul className="snapshot-list">
+            <li>
+              <Ticket size={16} aria-hidden="true" />
+              <div>
+                <span className="snapshot-label">Next Token Number</span>
+                <strong>{nextTokenPreview}</strong>
+              </div>
+            </li>
+            <li>
+              <Ticket size={16} aria-hidden="true" />
+              <div>
+                <span className="snapshot-label">Now Serving</span>
+                <strong>
+                  {currentlyServing ? currentlyServing.tokenNumber : 'None'}
+                </strong>
+              </div>
+            </li>
+            <li>
+              <Users size={16} aria-hidden="true" />
+              <div>
+                <span className="snapshot-label">People Ahead</span>
+                <strong>{stats.peopleAhead}</strong>
+              </div>
+            </li>
+            <li>
+              <Clock size={16} aria-hidden="true" />
+              <div>
+                <span className="snapshot-label">Estimated Wait</span>
+                <strong>
+                  {stats.estimatedWaitMinutes > 0
+                    ? formatWaitTime(stats.estimatedWaitMinutes)
+                    : 'No wait'}
+                </strong>
+              </div>
+            </li>
+          </ul>
+        </aside>
+      </div>
     </div>
   );
 }
