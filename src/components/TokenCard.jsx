@@ -1,48 +1,71 @@
-// Displays details for a single token.
-// TODO: Add visual status badges, queue position estimate, and proper empty/error states.
-export default function TokenCard({ token }) {
-  if (!token) {
-    return (
-      <div className="card">
-        <p>No token found.</p>
-        {/* TODO: Add a link/button to Generate Token and a proper empty state message. */}
-      </div>
-    );
-  }
+import React from "react";
+
+function formatTimestamp(isoString) {
+  if (!isoString) return "—";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toLocaleString([], {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+export default function TokenCard({ token, tokensAhead = null, isActive = false }) {
+  if (!token) return null;
+
+  const statusSlug = token.status.toLowerCase().replace(/\s+/g, "-");
 
   return (
-    <div className="card token-card">
-      <h3>Token Number: {token.tokenNumber}</h3>
-      <p>
-        <strong>Student Name:</strong> {token.studentName}
-      </p>
-      <p>
-        <strong>Student ID:</strong> {token.studentId}
-      </p>
-      <p>
-        <strong>Department:</strong> {token.department}
-      </p>
-      {token.yearOfStudy && (
-        <p>
-          <strong>Year of Study:</strong> {token.yearOfStudy}
-        </p>
-      )}
-      <p>
-        <strong>Service Requested:</strong> {token.serviceType}
-      </p>
-      {token.description && (
-        <p>
-          <strong>Description:</strong> {token.description}
-        </p>
-      )}
-      <p>
-        <strong>Status:</strong>{' '}
-        <span className="status-label">{token.status}</span>
-      </p>
-      <p>
-        <strong>Request Date:</strong> {token.createdAt}
-      </p>
-      {/* TODO: Format createdAt nicely and calculate current position in queue. */}
-    </div>
+    <article className={`token-card status-${statusSlug}`}>
+      <div className="token-card-header">
+        <div>
+          <span className="token-number">{token.tokenNumber}</span>
+          {isActive && <span className="badge badge-active">Active Token</span>}
+        </div>
+        <span className={`badge badge-${statusSlug}`}>{token.status}</span>
+      </div>
+
+      <dl className="token-details">
+        <div>
+          <dt>Student</dt>
+          <dd>{token.studentName}</dd>
+        </div>
+        <div>
+          <dt>Student ID</dt>
+          <dd>{token.studentId}</dd>
+        </div>
+        <div>
+          <dt>Department</dt>
+          <dd>
+            {token.department}
+            {token.yearOfStudy ? ` (${token.yearOfStudy})` : ""}
+          </dd>
+        </div>
+        <div>
+          <dt>Service</dt>
+          <dd>{token.serviceType}</dd>
+        </div>
+        {token.description && (
+          <div>
+            <dt>Description</dt>
+            <dd>{token.description}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Requested At</dt>
+          <dd>{formatTimestamp(token.createdAt)}</dd>
+        </div>
+        {token.status === "Waiting" && tokensAhead !== null && (
+          <div>
+            <dt>Queue Position</dt>
+            <dd>
+              {tokensAhead === 0
+                ? "Next in line (0 ahead)"
+                : `${tokensAhead} token${tokensAhead === 1 ? "" : "s"} ahead`}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </article>
   );
 }

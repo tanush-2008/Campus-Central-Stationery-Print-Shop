@@ -1,39 +1,54 @@
-import { useState } from 'react';
-import TokenForm from '../components/TokenForm';
+import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import TokenForm from "../components/TokenForm";
 import {
   generateNextTokenNumber,
+  loadQueue,
   saveActiveToken,
   saveQueue,
-} from '../services/queueStorage';
+} from "../services/queueStorage";
 
-// Generate Token Page
-// TODO: Implement full validation, unique token generation, LocalStorage persistence,
-// and feedback/navigation after a token is created.
 export default function GenerateToken() {
-  const [statusMessage, setStatusMessage] = useState('');
+  const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleTokenSubmit = (formData) => {
-    // Placeholder handler: does not validate or persist a real token yet.
-    const placeholderTokenNumber = generateNextTokenNumber([]);
-    saveQueue([]);
-    saveActiveToken(null);
+  function handleCreateToken(formData) {
+    setSubmitting(true);
+    try {
+      const currentQueue = loadQueue();
+      const tokenNumber = generateNextTokenNumber(currentQueue);
+      const id =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? `tok-${crypto.randomUUID().slice(0, 8)}`
+          : `tok-${Date.now()}`;
 
-    console.log('TODO: Create and save token from form data:', formData);
-    setStatusMessage(
-      `Placeholder submit triggered (preview token: ${placeholderTokenNumber}). TODO: Implement token generation and LocalStorage persistence.`
-    );
-  };
+      const newToken = {
+        id,
+        tokenNumber,
+        studentName: formData.studentName,
+        studentId: formData.studentId,
+        department: formData.department,
+        yearOfStudy: formData.yearOfStudy,
+        serviceType: formData.serviceType,
+        description: formData.description,
+        status: "Waiting",
+        createdAt: new Date().toISOString(),
+      };
+
+      const nextQueue = [...currentQueue, newToken];
+      saveQueue(nextQueue);
+      saveActiveToken(newToken.id);
+      navigate("/my-token", { state: { tokenId: newToken.id } });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
-    <div>
-      <h1>Generate Token</h1>
-      <p>
-        Fill in your student details and select the stationery service you need.
-      </p>
-
-      {statusMessage && <div className="notice">{statusMessage}</div>}
-
-      <TokenForm onSubmitToken={handleTokenSubmit} />
-    </div>
+    <section className="page generate-token-page">
+      <h1>Generate Queue Token</h1>
+      <p>Fill out your details to join the stationery and print shop queue.</p>
+      <TokenForm onSubmit={handleCreateToken} submitting={submitting} />
+    </section>
   );
 }

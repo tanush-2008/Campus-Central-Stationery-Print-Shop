@@ -1,82 +1,136 @@
+import { sampleQueue } from "../data/sampleQueue";
 
-import { sampleQueue, QUEUE_STATUSES } from '../data/sampleQueue';
+const QUEUE_KEY = "campus_stationery_queue_v1";
+const ACTIVE_TOKEN_KEY = "campus_stationery_active_token_id_v1";
+const QUEUE_EVENT = "campus-stationery-queue-updated";
 
-export const QUEUE_STORAGE_KEY = 'stationery_queue_items';
-export const ACTIVE_TOKEN_STORAGE_KEY = 'stationery_active_token_id';
+const VALID_STATUSES = new Set(["Waiting", "Currently Serving", "Completed"]);
 
-// Load queue from LocalStorage
+function notifyChange() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(QUEUE_EVENT));
+  }
+}
+
+function normalizeToken(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const status = VALID_STATUSES.has(entry.status) ? entry.status : "Waiting";
+  return {
+    id: String(entry.id || `tok-${Date.now()}`),
+    tokenNumber: String(entry.tokenNumber || "ST-001"),
+    studentName: String(entry.studentName || ""),
+    studentId: String(entry.studentId || ""),
+    department: String(entry.department || ""),
+    yearOfStudy: String(entry.yearOfStudy || ""),
+    serviceType: String(entry.serviceType || "Other"),
+    description: String(entry.description || ""),
+    status,
+    createdAt: entry.createdAt || new Date().toISOString(),
+  };
+}
+
+export function generateNextTokenNumber(queue = []) {
+  const prefixMatch = queue
+    .map((item) => String(item?.tokenNumber || ""))
+    .map((code) => code.match(/^([A-Za-z]+-)?(\d+)$/))
+    .filter(Boolean);
+
+  const prefix = prefixMatch[0]?.[1] || "ST-";
+  const width = Math.max(
+    3,
+    ...prefixMatch.map((match) => match[2].length)
+  );
+  const maxNum = prefixMatch.reduce(
+    (max, match) => Math.max(max, Number(match[2])),
+    0
+  );
+
+  return `${prefix}${String(maxNum + 1).padStart(width, "0")}`;
+}
+
 export function loadQueue() {
+  if (typeof window === "undefined") return [...sampleQueue];
   try {
-    const savedQueue = localStorage.getItem(QUEUE_STORAGE_KEY);
-
-    if (savedQueue) {
-      return JSON.parse(savedQueue);
+    const raw = window.localStorage.getItem(QUEUE_KEY);
+    if (!raw) {
+      const seeded = sampleQueue.map(normalizeToken).filter(Boolean);
+      window.localStorage.setItem(QUEUE_KEY, JSON.stringify(seeded));
+      return seeded;
     }
-
-    const initialQueue = sampleQueue.map((item) => ({
-      ...item,
-      status: item.status || QUEUE_STATUSES.WAITING,
-    }));
-
-    saveQueue(initialQueue);
-    return initialQueue;
-  } catch (error) {
-    console.error('Error loading queue:', error);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...sampleQueue];
+    return parsed.map(normalizeToken).filter(Boolean);
+  } catch {
     return [...sampleQueue];
   }
 }
 
-// Save queue to LocalStorage
-export function saveQueue(queue) {
-  localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue));
+export function saveQueue(tokens) {
+  if (typeof window === "undefined") return [];
+  const normalized = (Array.isArray(tokens) ? tokens : [])
+    .map(normalizeToken)
+    .filter(Boolean);
+  try {
+    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(normalized));
+    notifyChange();
+  } catch {
+    // Ignore storage quota errors
+  }
+  return normalized;
 }
 
-// Load the current student's token
 export function loadActiveToken() {
-  const tokenId = localStorage.getItem(ACTIVE_TOKEN_STORAGE_KEY);
-
-  if (!tokenId) {
+  if (typeof window === "undefined") return null;
+  try {
+    const activeId = window.localStorage.getItem(ACTIVE_TOKEN_KEY);
+    if (!activeId) return null;
+    const queue = loadQueue();
+    return queue.find((item) => item.id === activeId) || null;
+  } catch {
     return null;
   }
-
-  const queue = loadQueue();
-
-  return queue.find((item) => item.id === tokenId) || null;
 }
 
-// Save the current student's token ID
-export function saveActiveToken(tokenId) {
-  if (tokenId) {
-    localStorage.setItem(ACTIVE_TOKEN_STORAGE_KEY, tokenId);
-  } else {
-    localStorage.removeItem(ACTIVE_TOKEN_STORAGE_KEY);
+export function saveActiveToken(tokenOrId) {
+  if (typeof window === "undefined") return;
+  const id =
+    typeof tokenOrId === "string" ? tokenOrId : tokenOrId?.id || "";
+  try {
+    if (id) {
+      window.localStorage.setItem(ACTIVE_TOKEN_KEY, id);
+    } else {
+      window.localStorage.removeItem(ACTIVE_TOKEN_KEY);
+    }
+    notifyChange();
+  } catch {
+    // Ignore storage errors
   }
 }
 
-// Generate the next unique token number
-export function generateNextTokenNumber(queue = loadQueue()) {
-  let highestNumber = 0;
-
-  queue.forEach((item) => {
-    const number = parseInt(item.tokenNumber.replace('ST-', ''), 10);
-
-    if (!isNaN(number) && number > highestNumber) {
-      highestNumber = number;
-    }
-  });
-
-  return `ST-${String(highestNumber + 1).padStart(3, '0')}`;
+export function resetQueueStorage() {
+  if (typeof window === "undefined") return [...sampleQueue];
+  try {
+    window.localStorage.removeItem(ACTIVE_TOKEN_KEY);
+    const seeded = sampleQueue.map(normalizeToken).filter(Boolean);
+    window.localStorage.setItem(QUEUE_KEY, JSON.stringify(seeded));
+    notifyChange();
+    return seeded;
+  } catch {
+    return [...sampleQueue];
+  }
 }
 
-// Reset queue to initial sample entries
-export function resetQueueStorage() {
-  const freshQueue = sampleQueue.map((item) => ({
-    ...item,
-    status: item.status || QUEUE_STATUSES.WAITING,
-  }));
-
-  saveQueue(freshQueue);
-  saveActiveToken(null);
-
-  return freshQueue;
+export function subscribeQueue(callback) {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event) => {
+    if (!event.key || event.key === QUEUE_KEY || event.key === ACTIVE_TOKEN_KEY) {
+      callback();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(QUEUE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(QUEUE_EVENT, callback);
+  };
 }
