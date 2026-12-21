@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import QueueTable from "../components/QueueTable";
-import TokenCard from "../components/TokenCard";
+import NowServingBanner from "../components/NowServingBanner";
 import { loadActiveToken, loadQueue, subscribeQueue } from "../services/queueStorage";
 
 export default function QueueStatus() {

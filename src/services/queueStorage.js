@@ -134,3 +134,11 @@ export function subscribeQueue(callback) {
     window.removeEventListener(QUEUE_EVENT, callback);
   };
 }
+
+export function getNowServingToken(queue = []) {
+  if (!Array.isArray(queue)) return null;
+  const serving = queue
+    .filter((item) => item?.status === "Currently Serving")
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  return serving[0] || null;
+}
